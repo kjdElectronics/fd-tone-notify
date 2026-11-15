@@ -33,18 +33,23 @@
       <div class="card">
         <h4 class="text-md font-medium text-gray-900 mb-4">Basic Information</h4>
         
-        <!-- Detector ID (read-only, existing detectors only) -->
-        <div v-if="originalDetector?.id" class="mb-4">
-          <label class="form-label">Detector ID</label>
-          <input
-            :value="originalDetector.id"
-            type="text"
-            class="form-input bg-gray-50 font-mono text-xs"
-            readonly
-            @focus="$event.target.select()"
-          />
-          <p class="form-help">Stable id used by the detection webhook and the HTTP API (docs/api.md).</p>
-        </div>
+        <!-- Detector ID is shown next to the "Tone Detectors" header instead of here -->
+        <Teleport to="#detector-id-slot" v-if="originalDetector?.id">
+          <span class="relative group inline-flex items-center text-xs font-mono text-gray-500 bg-gray-50 border border-gray-200 rounded px-2 py-0.5">
+            ID: {{ originalDetector.id }}
+            <button
+              type="button"
+              @click="copyDetectorId"
+              class="ml-1 text-gray-400 hover:text-gray-700"
+              title="Copy detector ID"
+            >
+              <component :is="idCopied ? ClipboardDocumentCheckIcon : ClipboardDocumentIcon" class="w-3.5 h-3.5" />
+            </button>
+            <span class="absolute left-0 top-full mt-1 hidden group-hover:block px-3 py-2 bg-gray-900 text-white text-xs font-sans font-normal normal-case rounded-lg w-64 z-10">
+              Stable id used by the detection webhook and the HTTP API (docs/api.md).
+            </span>
+          </span>
+        </Teleport>
 
         <!-- Detector Name -->
         <div class="mb-4">
@@ -85,8 +90,8 @@
           />
         </div>
 
-        <!-- Talkgroup Exclusive -->
-        <div class="mb-4">
+        <!-- Exclude Mic Audio (only meaningful once a talkgroup is specified) -->
+        <div v-if="form.talkgroupFilter.length > 0" class="mb-4">
           <label class="flex items-center space-x-3 cursor-pointer">
             <input
               v-model="form.talkgroupExclusive"
@@ -94,11 +99,11 @@
               class="form-checkbox"
             />
             <span class="form-label mb-0 flex items-center">
-              Talkgroup Exclusive
+              Exclude Mic Audio
               <span class="relative group ml-1">
                 <InformationCircleIcon class="w-4 h-4 text-gray-400 cursor-help" />
                 <div class="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-3 py-2 bg-gray-900 text-white text-xs rounded-lg opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none w-64 z-10">
-                  When enabled, this detector only processes audio from Rdio Scanner calls matching the talkgroup filter above. It will be excluded from live microphone monitoring. This prevents false positives when departments share the same tones on different channels.
+                  When enabled, this detector only processes audio from Rdio Scanner calls matching the talkgroup filter above. It will be excluded from live microphone monitoring. This prevents false positives when departments share the same tones on different channels. If you have specified a talkgroup, you probably want this option enabled.
                   <div class="absolute top-full left-1/2 transform -translate-x-1/2 border-4 border-transparent border-t-gray-900"></div>
                 </div>
               </span>
@@ -201,24 +206,38 @@
         <h4 class="text-md font-medium text-gray-900 mb-4">Detection Settings</h4>
         
         <div class="space-y-4">
-          <!-- Match Threshold -->
+          <!-- Match Threshold / Tone Duration -->
+          <!-- A single-tone detector has no sequence to match, so matchThreshold switches
+               meaning to "seconds the tone must be continuously present" (long single-tone
+               paging, e.g. 3-4s) instead of a match count - see TonesDetector/ToneDetector. -->
           <div>
-            <label for="match-threshold" class="form-label">
-              Match Threshold
-              <span class="text-sm font-normal text-gray-500">({{ form.matchThreshold }})</span>
+            <label for="match-threshold" class="form-label flex items-center">
+              {{ isSingleTone ? 'Tone Duration' : 'Match Threshold' }}
+              <span class="text-sm font-normal text-gray-500 ml-1">
+                ({{ isSingleTone ? `${form.matchThreshold}s` : form.matchThreshold }})
+              </span>
+              <span v-if="isSingleTone" class="relative group ml-1">
+                <InformationCircleIcon class="w-4 h-4 text-gray-400 cursor-help" />
+                <div class="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-3 py-2 bg-gray-900 text-white text-xs rounded-lg opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none w-64 z-10">
+                  With only one tone, this detector has no sequence to match, so the threshold is how many
+                  seconds the tone must play continuously. Add a second tone to switch back to a match-count
+                  threshold.
+                  <div class="absolute top-full left-1/2 transform -translate-x-1/2 border-4 border-transparent border-t-gray-900"></div>
+                </div>
+              </span>
             </label>
             <input
               id="match-threshold"
               v-model.number="form.matchThreshold"
               type="range"
-              min="1"
-              max="20"
-              step="1"
+              :min="isSingleTone ? 1 : 1"
+              :max="isSingleTone ? 10 : 20"
+              :step="isSingleTone ? 0.5 : 1"
               class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer slider"
             />
             <div class="flex justify-between text-xs text-gray-500 mt-1">
-              <span>1 (Sensitive)</span>
-              <span>20 (Strict)</span>
+              <span>{{ isSingleTone ? '1s (Short)' : '1 (Sensitive)' }}</span>
+              <span>{{ isSingleTone ? '10s (Long)' : '20 (Strict)' }}</span>
             </div>
           </div>
 
@@ -541,7 +560,9 @@ import {
   BellIcon,
   ClockIcon,
   CheckCircleIcon,
-  InformationCircleIcon
+  InformationCircleIcon,
+  ClipboardDocumentIcon,
+  ClipboardDocumentCheckIcon
 } from '@heroicons/vue/24/outline'
 
 // Props
@@ -557,7 +578,7 @@ const props = defineProps({
 })
 
 // Emits
-const emit = defineEmits(['cancel', 'saved'])
+const emit = defineEmits(['cancel'])
 
 // Store
 const detectorsStore = useDetectorsStore()
@@ -569,7 +590,9 @@ const form = ref({
   talkgroupFilter: [],
   talkgroupExclusive: false,
   sources: [],
-  tones: [0],
+  // Two tones by default so a brand new detector doesn't look like a (seconds-based)
+  // single-tone detector until the user deliberately removes one - see isSingleTone.
+  tones: [600, 1200],
   matchThreshold: 6,
   tolerancePercent: 0.02,
   resetTimeoutMs: 5000,
@@ -600,10 +623,22 @@ const form = ref({
 const originalDetector = ref(null)
 const isSubmitting = ref(false)
 const validationErrors = ref({})
+const idCopied = ref(false)
+
+// Saving no longer closes the editor, so the index of the detector being edited is tracked
+// locally and updated once a new detector is created, rather than read from props every time.
+const currentDetectorIndex = ref(props.detectorIndex)
 
 // Computed
 // A duplicated detector arrives with data but no index, so the index decides create vs update
-const isNewDetector = computed(() => props.detectorIndex === null || props.detectorIndex === undefined)
+const isNewDetector = computed(() => currentDetectorIndex.value === null || currentDetectorIndex.value === undefined)
+
+async function copyDetectorId() {
+  if (!originalDetector.value?.id) return
+  await navigator.clipboard.writeText(originalDetector.value.id)
+  idCopied.value = true
+  setTimeout(() => { idCopied.value = false }, 1500)
+}
 
 // Normalize talkgroupFilter (legacy string, comma-separated string, or array) to an array of labels
 function toTalkgroupList(value) {
@@ -619,16 +654,33 @@ const talkgroupFilterInput = computed({
     // Auto-enable exclusive only when the user adds the first talkgroup (not when the form loads)
     if (next.length > 0 && form.value.talkgroupFilter.length === 0) {
       form.value.talkgroupExclusive = true
+    } else if (next.length === 0) {
+      // The "Exclude Mic Audio" option has no effect (and is hidden) without a talkgroup
+      form.value.talkgroupExclusive = false
     }
     form.value.talkgroupFilter = next
   }
 })
 
 const isFormValid = computed(() => {
-  return form.value.name.trim() !== '' && 
-         form.value.tones.length > 0 && 
+  return form.value.name.trim() !== '' &&
+         form.value.tones.length > 0 &&
          form.value.tones.every(tone => tone >= 100 && tone <= 4000) &&
          Object.keys(validationErrors.value).length === 0
+})
+
+// Mirrors the backend: a detector with exactly one tone treats matchThreshold as seconds of
+// continuous tone instead of a match count (TonesDetector/ToneDetector durationMode).
+const isSingleTone = computed(() => form.value.tones.length === 1)
+
+// Keep matchThreshold sensible when the tone count crosses the single-tone boundary: a
+// count-mode value (up to 20) can be nonsensical as a tone duration in seconds, so default
+// it to a typical long-single-tone length (4s) when it would be. Leaving single-tone mode
+// never needs this - every valid duration (1-10s) is already a valid match count.
+watch(() => form.value.tones.length, (newLength, oldLength) => {
+  if (newLength === 1 && oldLength !== 1 && (form.value.matchThreshold < 1 || form.value.matchThreshold > 10)) {
+    form.value.matchThreshold = 4
+  }
 })
 
 // Methods
@@ -636,10 +688,12 @@ function initializeForm() {
   if (props.detector) {
     // Edit mode - populate form with existing detector
     originalDetector.value = props.detector
+    const existingTalkgroups = toTalkgroupList(props.detector.talkgroupFilter)
     form.value = {
       name: props.detector.name,
-      talkgroupFilter: toTalkgroupList(props.detector.talkgroupFilter),
-      talkgroupExclusive: props.detector.talkgroupExclusive ?? false,
+      talkgroupFilter: existingTalkgroups,
+      // Defaults on whenever a talkgroup is already set, unless explicitly saved otherwise
+      talkgroupExclusive: props.detector.talkgroupExclusive ?? (existingTalkgroups.length > 0),
       sources: [...(props.detector.sources || [])],
       tones: [...props.detector.tones],
       matchThreshold: props.detector.matchThreshold,
@@ -719,14 +773,16 @@ async function handleSave() {
   
   try {
     const detectorData = { ...form.value }
-    
+
+    // Saving keeps the editor open, so a create continues as an edit of the newly created detector
     if (isNewDetector.value) {
-      await detectorsStore.createDetector(detectorData)
+      const saved = await detectorsStore.createDetector(detectorData)
+      originalDetector.value = saved
+      currentDetectorIndex.value = detectorsStore.detectors.length - 1
     } else {
-      await detectorsStore.updateDetector(props.detectorIndex, detectorData)
+      const saved = await detectorsStore.updateDetector(currentDetectorIndex.value, detectorData)
+      originalDetector.value = saved
     }
-    
-    emit('saved')
   } catch (error) {
     // Error handling is done in the store
   } finally {

@@ -177,7 +177,7 @@
       </aside>
       
       <!-- Main content area -->
-      <main class="flex-1 overflow-auto">
+      <main id="main-content" class="flex-1 overflow-auto">
         <router-view />
       </main>
     </div>

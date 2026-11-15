@@ -34,8 +34,9 @@ async function fdToneNotify({webServer=false}={}){
     globalServices.audioInterface = audioInterface;
     globalServices.detectionService = detectionService;
     config.detection.detectors.forEach(detectorConfig => {
-        // Skip talkgroup-exclusive detectors from live audio monitoring
-        if (detectorConfig.talkgroupExclusive) {
+        // Skip talkgroup-exclusive detectors from live audio monitoring, but only when a talkgroup is actually set
+        const hasTalkgroupFilter = [].concat(detectorConfig.talkgroupFilter || []).filter(Boolean).length > 0;
+        if (detectorConfig.talkgroupExclusive && hasTalkgroupFilter) {
             log.info(`Skipping detector '${detectorConfig.name}' for live audio (talkgroup exclusive)`);
             return;
         }

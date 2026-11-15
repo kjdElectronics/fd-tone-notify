@@ -30,6 +30,9 @@ class AllToneDetectionService extends EventEmitter{
             areNotificationsEnabled: false,
             fileMode,
             recording: false, //No recording for all tone detector
+            // Each sweep bin has one tone by construction, but it's a frequency probe, not a
+            // long-tone page: keep the frame-count match instead of LongTonesDetector.
+            singleToneMode: 'frames',
             sourceContext: this._sourceContext
         });
 

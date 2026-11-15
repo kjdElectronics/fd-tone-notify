@@ -45,6 +45,11 @@ class TonesDetector extends EventEmitter{
         }
     }
 
+    /** True for LongTonesDetector, which matches a single tone by duration. */
+    get isLongTone(){
+        return false;
+    }
+
     __buildToneDetectors(){
         this._detectors = this.tones.map(tone =>
             new ToneDetector({
@@ -54,9 +59,15 @@ class TonesDetector extends EventEmitter{
             ));
     }
 
-    processValues({pitchValues, raw}){
+    /**
+     * @param {number[]} pitchValues
+     * @param {number[]} raw
+     * @param {number} [audioTimeSec] - Audio time at the end of this frame. Frame-count
+     *   matching ignores it; LongTonesDetector needs it.
+     */
+    processValues({pitchValues, raw, audioTimeSec}){
         const scaledValues = pitchValues.filter(v => v !== null);
-        scaledValues.forEach(v => this.processValue(v));
+        scaledValues.forEach(v => this.processValue(v, audioTimeSec));
         this._silenceDetector.processValues({raw});
     }
 
@@ -86,13 +97,18 @@ class TonesDetector extends EventEmitter{
         this._isLockedOut = true;
         this._unLockoutTimeout = setTimeout(() => this._isLockedOut = false, this.lockoutTimeoutMs);
 
-        const matchAvgs = this._detectors.map(d => d.matchAvg);
+        const matchAvgs = this.matchAverages;
         const message = `${this.__matchString()}: Detector ${this.fullName} Detected. ` +
             `Match Averages: ${matchAvgs.map(avg => `${avg}Hz`).join(', ')} `;
         log[this.__matchLogLevel()](chalk.green(message));
 
         this.__buildToneDetectors(); //Reset tone detectors only. Do not reset lockout
         this.emit('toneDetected', {matchAverages: matchAvgs, message});
+    }
+
+    /** Average matched pitch per tone, reported with a detection. */
+    get matchAverages(){
+        return this._detectors.map(d => d.matchAvg);
     }
 
     toObj(){

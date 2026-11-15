@@ -64,7 +64,12 @@ const routes = [
 
 const router = createRouter({
   history: createWebHistory(),
-  routes
+  routes,
+  scrollBehavior() {
+    // #main-content (App.vue) is the actual scrolling element, not window/document,
+    // so the router's own window-scrolling return value would have no effect here.
+    document.getElementById('main-content')?.scrollTo(0, 0)
+  }
 })
 
 // Navigation guard

@@ -76,6 +76,7 @@
           <h2 class="text-lg font-semibold text-gray-900 flex items-center">
             <SpeakerWaveIcon class="w-5 h-5 mr-2 text-fire-600" />
             Tone Detectors
+            <span id="detector-id-slot" class="ml-3"></span>
           </h2>
           <div class="flex items-center space-x-2">
             <span class="text-sm text-gray-600">Total:</span>
@@ -97,7 +98,6 @@
           :detector="editingDetector"
           :detector-index="editingDetectorIndex"
           @cancel="hideInlineEditor"
-          @saved="handleDetectorSaved"
         />
       </div>
     </div>
@@ -105,7 +105,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import { useDetectorsStore } from '../stores/detectors'
 import { useNotificationStore } from '../stores/notifications'
 import { useConfigStore } from '../stores/config'
@@ -147,22 +147,27 @@ async function loadSystemConfig() {
 }
 
 // Inline editor management
+// The page itself never scrolls - #main-content (App.vue) is the actual scrolling
+// element - so it, not window, is what needs resetting here.
 function showInlineEditor(index = null, detector = null) {
   editingDetectorIndex.value = index
   editingDetector.value = detector
   showInlineEdit.value = true
+  nextTick(() => {
+    const main = document.getElementById('main-content')
+    if (main) main.scrollTop = 0
+  })
 }
 
 function hideInlineEditor() {
+  const main = document.getElementById('main-content')
+  const scrollTop = main ? main.scrollTop : 0
   showInlineEdit.value = false
   editingDetector.value = null
   editingDetectorIndex.value = null
-}
-
-function handleDetectorSaved() {
-  // Configuration change tracking is handled by the detectors store
-  // Hide the inline editor after successful save
-  hideInlineEditor()
+  nextTick(() => {
+    if (main) main.scrollTop = scrollTop
+  })
 }
 
 function duplicateDetector(originalDetector) {

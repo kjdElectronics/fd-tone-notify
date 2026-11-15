@@ -28,13 +28,32 @@ class AudioProcessor extends EventEmitter{
         });
 
         this._processingBuffer = [];
+        // Audio time (seconds) at the end of each sample in _processingBuffer, kept in step with it
+        this._processingTimes = [];
     }
 
-    chunkAudioData(decodedData){
+    /**
+     * Split audio into SAMPLE_SIZE frames for pitch detection.
+     *
+     * Exact-zero samples are dropped. The live mic delivers an empty 16-bit word between every
+     * real sample, and dropping zeros is what removes them. Because dropped samples would
+     * otherwise vanish from the timeline (including whole stretches of digital silence in Rdio
+     * audio), each kept sample carries its audio time, spread evenly across `timing`, and every
+     * returned frame gets an `endSec` property: the audio time of its last sample.
+     *
+     * @param {ArrayLike<number>} decodedData
+     * @param {{startSec: number, durationSec: number}} [timing] - The audio span this call covers.
+     *   Without it, frames get endSec NaN.
+     * @returns {number[][]} Frames, each with an `endSec` property
+     */
+    chunkAudioData(decodedData, timing = null){
+        const n = decodedData.length;
+        const secPerSample = timing && n > 0 ? timing.durationSec / n : 0;
         // Filter non-zero values directly into processing buffer without intermediate arrays
-        for (let i = 0; i < decodedData.length; i++) {
+        for (let i = 0; i < n; i++) {
             if (decodedData[i] !== 0) {
                 this._processingBuffer.push(decodedData[i]);
+                this._processingTimes.push(timing ? timing.startSec + (i + 1) * secPerSample : NaN);
             }
         }
         
@@ -54,25 +73,29 @@ class AudioProcessor extends EventEmitter{
             for (let j = 0; j < SLICE_SIZE; j++) {
                 chunk[j] = this._processingBuffer[startIndex + j];
             }
+            chunk.endSec = this._processingTimes[startIndex + SLICE_SIZE - 1];
             dataSlices.push(chunk);
         }
-        
+
         // Keep remainder by moving it to start of buffer (in-place)
         const remainder = this._processingBuffer.length % SLICE_SIZE;
         const consumedSamples = completeChunks * SLICE_SIZE;
-        
+
         if (remainder > 0) {
             // Move remaining data to start of buffer
             for (let i = 0; i < remainder; i++) {
                 this._processingBuffer[i] = this._processingBuffer[consumedSamples + i];
+                this._processingTimes[i] = this._processingTimes[consumedSamples + i];
             }
         }
-        
+
         this._processingBuffer.length = remainder;
-        
+        this._processingTimes.length = remainder;
+
         // Force array compaction by reassigning if significant data was processed
         if (consumedSamples > SLICE_SIZE * 2) {
             this._processingBuffer = this._processingBuffer.slice(0, remainder);
+            this._processingTimes = this._processingTimes.slice(0, remainder);
         }
 
         // Defensive cap on the leftover remainder only - it should always be
@@ -85,6 +108,7 @@ class AudioProcessor extends EventEmitter{
         if (this._processingBuffer.length > MAX_BUFFER_SIZE) {
             const excessData = this._processingBuffer.length - MAX_BUFFER_SIZE;
             this._processingBuffer.splice(0, excessData);
+            this._processingTimes.splice(0, excessData);
 
             // Hint garbage collection when buffer overflow occurs to prevent accumulation
             if (Math.random() < 0.005) { // 0.5% chance to avoid excessive GC calls

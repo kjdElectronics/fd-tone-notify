@@ -1,5 +1,8 @@
 const  Coralogix = require("coralogix-logger");
 const winston = require('winston');
+const DailyRotateFile = require('winston-daily-rotate-file');
+const path = require('path');
+const {isMainThread} = require('worker_threads');
 const chalk = require('chalk');
 let logger;
 let webSocketTransport;
@@ -31,26 +34,55 @@ let alignColorsAndTime = winston.format.combine(
     )
 );
 
-const consoleFormat = winston.format.combine(
+const ANSI_COLOR = /\x1b\[[0-9;]*m/g;
+const fileFormat = winston.format.combine(
     winston.format.timestamp({
-        format:"YY-MM-DD-HH:MM:SS"
+        format: "YYYY-MM-DD HH:mm:ss.SSS"
     }),
+    // Relayed child-process lines arrive already colorized; keep the files plain text
     winston.format.printf(
-        info => `${info.timestamp}  ${info.level} : ${info.message}`
+        info => `${info.timestamp}  ${info.level} : ${String(info.message).replace(ANSI_COLOR, '')}`
     )
 );
+
+const LOG_DIRECTORY = path.join(__dirname, '..', 'logs');
+const LOG_RETENTION = '14d';
+
+/**
+ * Which process is logging. The launcher, manager and backend all load this module, and
+ * each needs its own file: date-based rotation is not safe with several processes renaming
+ * and deleting the same file.
+ */
+function logRole() {
+    const script = path.basename(process.argv[1] || 'fdtn', '.js');
+    if (script === 'index')
+        return process.argv.includes('--legacy') ? 'backend' : 'launcher';
+    return script; // 'manager', 'mocha', ...
+}
 
 if(!logger) {
     const levels = winston.config.syslog.levels;
     levels.silly = 8;
     levels.success = levels.info; // Map success to info level
-    const transports = [
-        new winston.transports.File({
-            filename: 'log.log',
+    const role = logRole();
+    const transports = [];
+    // Recording worker threads (a new one every 15 minutes) skip the file: several of them
+    // rotating one file would race. Their console output reaches the backend's stdout, which
+    // the manager writes into manager-*.log.
+    if (isMainThread) {
+        // logs/<role>-YYYY-MM-DD.log, one file per day; older days are gzipped and
+        // anything past LOG_RETENTION is deleted.
+        transports.push(new DailyRotateFile({
+            dirname: LOG_DIRECTORY,
+            filename: `${role}-%DATE%.log`,
+            datePattern: 'YYYY-MM-DD',
+            zippedArchive: true,
+            maxFiles: LOG_RETENTION,
+            auditFile: path.join(LOG_DIRECTORY, `.${role}-audit.json`),
             level: 'info',
-            format: consoleFormat
-        })
-    ];
+            format: fileFormat
+        }));
+    }
 
     consoleTransport = new winston.transports.Console({
         format: alignColorsAndTime,

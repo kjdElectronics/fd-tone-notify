@@ -475,6 +475,8 @@ and a fresh default `config/` directory will be generated when you restart FD To
     :warning: A value too low may result in false positives while a value too high may
     result in legitimate tones being missed. **Recommended Value: Lowest possible value where no false
     positives are identified.**
+    :information_source: For a detector with exactly one tone, `matchThreshold` is **seconds**, not samples. See
+    [Single long tone](#single-long-tone) below.
   - `defaultTolerancePercent`: The default plus/minus tolerance applied to a frequency to determine a match. 
   Default is `0.05` or 5%. For example, if a tone of 1000Hz is specified with a `tolerancePercent` of `0.05` any detected
   sample with a frequency between 950Hz and 1050Hz is considered a match counting towards the `matchThreshold` for that 
@@ -502,10 +504,29 @@ as a starting point. There can be as many detectors in a single configuration fi
  - `tones`: An array of 1 to many tones in Hertz separated by commas. For example, if a department uses a two-tone system
  using tones 850Hz and 525Hz enter `[850, 525]`. If the system only uses a single 1000Hz tone enter `[1000]`. 
  If the system is a 5 tone system utilizing tones 1000Hz, 750Hz, 1200Hz, 1500Hz, and 500Hz specify
-  `[1000, 750, 1200m 1500, 500]`.:warning: Speiifying a single tone is possible but can lead to false positives. For a single tone configuration
-  it is recommended to use a `tolerancePercent` of  `0.01` (1%) and `matchThreshold` greater than or equal to `35`. 
+  `[1000, 750, 1200, 1500, 500]`. A single tone is treated as a long tone, see [Single long tone](#single-long-tone).
  - `matchThreshold` (Optional): If specified overrides the `defaultMatchThreshold`. If excluded the `defaultMatchThreshold`
- is used.
+ is used. For a single-tone detector this is the number of seconds the tone must be held.
+
+###### Single long tone
+Some departments page with one tone held for a few seconds instead of a two-tone sequence. A detector with exactly
+one entry in `tones` is matched this way automatically, with no extra setting: its `matchThreshold` is the number of
+**seconds** the tone must be held. For example `"tones": [1010], "matchThreshold": 2` alerts on 1010 Hz held for 2 seconds.
+
+ - The tone must be held without a break. Gaps of up to 0.25 s are bridged, since a clean tone still drops the odd pitch
+   reading. A longer gap of silence or another tone starts the count again, so 2 s of tone, a 1 s break and 2 s of tone
+   does not satisfy a 4 s detector.
+ - The alert fires as soon as the tone has been held for `matchThreshold` seconds, not when it ends.
+ - A tone held past the threshold fires once, however long it lasts. The next alert needs the tone to stop and start again.
+ - Time is measured from the audio itself, so it is the same for the live mic, file uploads and Rdio calls at any sample rate.
+ - Two or more tones keep the sample-count `matchThreshold` described above. The `--all-tone-detector` discovery mode is
+   unaffected.
+
+:warning: A detector that had one tone before this change keeps its `matchThreshold` number, which now means seconds.
+An old value such as `35` (previously recommended for single tones) now means 35 seconds. Set it to the length of
+the department's tone.
+
+The detector editor in the UI labels the setting "Tone Duration" when a detector has one tone.
  - `tolerancePercent` (Optional): If specified overrides the `defaultTolerancePercent`. If excluded the `defaultTolerancePercent`
   is used.
   - `resetTimeoutMs` (Optional): Sets reset timeout on a per detector basis. See `defaultResetTimeoutMs` above.

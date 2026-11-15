@@ -1,4 +1,5 @@
 const {TonesDetector} = require("../obj/TonesDetector");
+const {LongTonesDetector} = require("../obj/LongTonesDetector");
 const { TonesDetectorConfig } = require('../obj/config/TonesDetectorConfig');
 const log = require('../util/logger');
 const chalk = require('chalk');
@@ -19,19 +20,36 @@ const {SourceContext} = require("../obj/SourceContext");
 const WEBHOOK_SOURCE_TYPE_MAP = { live: 'mic', 'file-upload': 'file', rdio: 'rdio' };
 
 const NO_DATA_INTERVAL_SEC = 30;
+const SINGLE_TONE_MODES = ['duration', 'frames'];
 const THREAD_ROTATION_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
 
 class DetectionService extends EventEmitter{
+    /**
+     * @param {'duration'|'frames'} [singleToneMode='duration'] - How detectors with exactly one
+     *   tone are matched. 'duration' (every real detector): LongTonesDetector, with matchThreshold
+     *   read as seconds the tone must be held. 'frames': the ordinary frame-count TonesDetector,
+     *   for AllToneDetectionService, whose frequency-sweep bins have one tone each by construction.
+     *   An internal setting, not part of the saved config.
+     */
     constructor({audioInterface, sampleRate, recording: isRecordingEnabled, areNotificationsEnabled=true,
                     minRecordingLengthSec=30, maxRecordingLengthSec, frequencyScaleFactor=1,
-                    silenceAmplitude=0.05, fileMode=false, sourceContext=null
+                    silenceAmplitude=0.05, fileMode=false, sourceContext=null,
+                    singleToneMode = 'duration'
                 }) {
         super();
+
+        if (!SINGLE_TONE_MODES.includes(singleToneMode))
+            throw new Error(`singleToneMode must be one of ${SINGLE_TONE_MODES.join(', ')}, got ${singleToneMode}`);
+        this._singleToneMode = singleToneMode;
 
         this._audioInterface = audioInterface;
         this._fileMode = fileMode;
         this._sourceContext = sourceContext || (fileMode ? SourceContext.fileUpload() : SourceContext.live());
-        
+
+        // Audio clock state, see __nextAudioSpan()
+        this._fileAudioSec = 0;
+        this._lastLiveArrivalSec = null;
+
         if(audioInterface && !audioInterface.disabled) {
             this._audioInterface.onData( async (rawBuffer) => {
                 let decoded = decodeRawAudioBuffer(rawBuffer);
@@ -119,11 +137,12 @@ class DetectionService extends EventEmitter{
             log.debug(`Detection Service: Acquiring lock ${lock}`);
         }
 
-        let dataChunks = this._audioProcessor.chunkAudioData(decodedData);
+        const audioSpan = this.__nextAudioSpan(decodedData.length, sampleRate);
+        let dataChunks = this._audioProcessor.chunkAudioData(decodedData, audioSpan);
         dataChunks.forEach(chunk => {
             const {pitch, clarity} = this._audioProcessor.getPitchWithClarity(chunk, sampleRate);
             this.toneDetectors.forEach(tonesDetector => {
-                tonesDetector.processValues({pitchValues:[pitch], raw: chunk})
+                tonesDetector.processValues({pitchValues:[pitch], raw: chunk, audioTimeSec: chunk.endSec})
             })
         });
 
@@ -132,17 +151,56 @@ class DetectionService extends EventEmitter{
         dataChunks = null;
     }
 
+    /**
+     * The audio span covered by the next block of samples, for long-tone detectors.
+     *
+     * File and Rdio audio: a running total of samples / sample rate. Every sample counts,
+     * including the digital silence AudioProcessor later drops, so silence shows up as a gap.
+     * Rdio calls get a fresh DetectionService each, so the clock starts at 0 per call.
+     *
+     * Live mic: wall-clock arrival time. The mic is continuous, so arrival time is audio time,
+     * and this is unaffected by the mic delivering an empty word between every real sample.
+     * The first block after startup has zero duration.
+     *
+     * @returns {{startSec: number, durationSec: number}}
+     */
+    __nextAudioSpan(sampleCount, sampleRate) {
+        if (this._fileMode) {
+            const rate = sampleRate || this._audioProcessor.sampleRate;
+            const startSec = this._fileAudioSec;
+            const durationSec = sampleCount / rate;
+            this._fileAudioSec += durationSec;
+            return {startSec, durationSec};
+        }
+        const nowSec = this._nowSec();
+        const startSec = this._lastLiveArrivalSec === null ? nowSec : this._lastLiveArrivalSec;
+        this._lastLiveArrivalSec = nowSec;
+        return {startSec, durationSec: nowSec - startSec};
+    }
+
+    /** Wall clock in seconds, the live mic's audio clock. A method so tests can replace it. */
+    _nowSec() {
+        return Date.now() / 1000;
+    }
+
     addToneDetector(tonesDetectorConfig) {
         let logLevel = "debug";
 
         if(!(tonesDetectorConfig instanceof TonesDetectorConfig))
             throw new ErrorWithStatusCode({statusCode: 500, message: "Invalid config. Use the constructor instead."});
 
-        const tonesDetector = new TonesDetector(tonesDetectorConfig);
+        // One tone held for matchThreshold seconds, unless this service matches by frames
+        const isLongTone = tonesDetectorConfig.tones.length === 1 && this._singleToneMode === 'duration';
+        const tonesDetector = isLongTone
+            ? new LongTonesDetector(tonesDetectorConfig)
+            : new TonesDetector(tonesDetectorConfig);
         const calculatedIsRecordingEnabled = this._isRecordingEnabled(tonesDetectorConfig.isRecordingEnabled);
 
         const message = `Creating detector for${tonesDetector.name ? ` ${tonesDetector.name}` : ""} tone(s) ${tonesDetectorConfig.tones.map(v => `${v}Hz`).join(", ")} ` +
-            `with tolerance ±${tonesDetector.tolerancePercent}, match threshold ${tonesDetector.matchThreshold}, ` +
+            `with tolerance ±${tonesDetector.tolerancePercent}, ` +
+            (tonesDetector.isLongTone
+                ? `long tone held for ${tonesDetector.matchThreshold}s, `
+                : `match threshold ${tonesDetector.matchThreshold}, `) +
             `reset timeout ${tonesDetector.resetTimeoutMs}ms, lockout timeout ${tonesDetector.lockoutTimeoutMs}ms, ` +
             `minimum recording length ${tonesDetector.minRecordingLengthSec} seconds, max recording length ${tonesDetector.maxRecordingLengthSec} seconds, ` +
             `and recoding is ${calculatedIsRecordingEnabled ? "enabled" : "disabled"}.`;

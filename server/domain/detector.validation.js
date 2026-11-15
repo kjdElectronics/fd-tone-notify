@@ -141,9 +141,12 @@ function validateTelegramNotification(telegramConfig, timing, index) {
         errors.push(`${timing} telegram notification ${index + 1} 'body' must be a string`);
     }
 
-    if (telegramConfig.chatId !== undefined
-        && typeof telegramConfig.chatId !== 'string'
-        && typeof telegramConfig.chatId !== 'number') {
+    // Required, as TelegramConfig requires it at send time; catching it here makes a blank
+    // Chat ID fail on save in the editor instead of only when the notification fires.
+    const { chatId } = telegramConfig;
+    if (chatId === undefined || chatId === null || (typeof chatId === 'string' && chatId.trim() === '')) {
+        errors.push(`${timing} telegram notification ${index + 1} 'chatId' is required`);
+    } else if (typeof chatId !== 'string' && typeof chatId !== 'number') {
         errors.push(`${timing} telegram notification ${index + 1} 'chatId' must be a string or number`);
     }
 

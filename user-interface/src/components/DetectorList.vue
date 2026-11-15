@@ -56,8 +56,8 @@
 
     <!-- Detector Cards -->
     <div v-else class="space-y-3">
-      <div 
-        v-for="(detector, index) in filteredDetectors" 
+      <div
+        v-for="{ detector, index } in filteredDetectors"
         :key="`detector-${index}`"
         class="card hover:shadow-md transition-shadow"
       >
@@ -71,7 +71,8 @@
               </span>
               <span class="mx-2 text-gray-400">•</span>
               <span class="text-sm text-gray-600">
-                Threshold: {{ detector.matchThreshold }}
+                {{ detector.tones.length === 1 ? 'Duration' : 'Threshold' }}:
+                {{ detector.tones.length === 1 ? `${detector.matchThreshold}s` : detector.matchThreshold }}
               </span>
               <span class="mx-2 text-gray-400">•</span>
               <span class="text-sm text-gray-600">
@@ -153,8 +154,12 @@
           <!-- Detection Settings -->
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div class="bg-gray-50 p-3 rounded-lg">
-              <label class="text-xs font-medium text-gray-700 uppercase tracking-wide">Match Threshold</label>
-              <p class="text-sm font-semibold text-gray-900">{{ detector.matchThreshold }}</p>
+              <label class="text-xs font-medium text-gray-700 uppercase tracking-wide">
+                {{ detector.tones.length === 1 ? 'Tone Duration' : 'Match Threshold' }}
+              </label>
+              <p class="text-sm font-semibold text-gray-900">
+                {{ detector.tones.length === 1 ? `${detector.matchThreshold}s` : detector.matchThreshold }}
+              </p>
             </div>
             <div class="bg-gray-50 p-3 rounded-lg">
               <label class="text-xs font-medium text-gray-700 uppercase tracking-wide">Tolerance</label>
@@ -321,13 +326,17 @@ const deleteConfirm = ref({
 })
 
 // Computed
+// Carries each detector's real index in detectorsStore.detectors through the filter,
+// since edit/duplicate/delete all act on that array by index - a filtered position would
+// silently point at the wrong detector whenever a search query narrows the list.
 const filteredDetectors = computed(() => {
+  const indexed = detectorsStore.detectors.map((detector, index) => ({ detector, index }))
   if (!searchQuery.value.trim()) {
-    return detectorsStore.detectors
+    return indexed
   }
-  
+
   const query = searchQuery.value.toLowerCase()
-  return detectorsStore.detectors.filter(detector => 
+  return indexed.filter(({ detector }) =>
     detector.name.toLowerCase().includes(query) ||
     detector.tones.some(tone => tone.toString().includes(query))
   )

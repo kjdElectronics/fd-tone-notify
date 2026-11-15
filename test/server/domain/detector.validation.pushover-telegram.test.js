@@ -53,6 +53,14 @@ describe('validateTelegramNotification', function() {
         const errors = validateTelegramNotification({ title: 'T', body: 'B', chatId: {} }, 'preRecording', 0);
         expect(errors).to.not.be.empty;
     });
+
+    // A blank Chat ID saved fine but every send failed with 'Telegram "chatId" field is required'
+    for (const [label, chatId] of [['empty', ''], ['blank', '   '], ['missing', undefined], ['null', null]]) {
+        it(`rejects a ${label} chatId`, function() {
+            const errors = validateTelegramNotification({ title: 'T', body: 'B', chatId }, 'postRecording', 0);
+            expect(errors).to.deep.equal(["postRecording telegram notification 1 'chatId' is required"]);
+        });
+    }
 });
 
 describe('validateDetector - pushover/telegram wiring', function() {

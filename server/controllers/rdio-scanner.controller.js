@@ -1,4 +1,5 @@
 const { v4: uuidv4 } = require('uuid');
+const config = require('config');
 const log = require('../../util/logger');
 const { getWebSocketServer, configureWebSocketEvents } = require('../index');
 const {
@@ -30,11 +31,16 @@ async function handleCallUpload(req, res) {
     const rdioMetadata = extractRdioMetadata(req, requestId);
     const matchingDetectors = findMatchingDetectors(rdioMetadata.talkgroupLabel, rdioMetadata.sourceId);
 
-    if (matchingDetectors.length === 0) {
+    // With no matching detector, a call is still processed whenever the All Tone Detector is
+    // configured, so tone discovery covers every talkgroup, not just ones with a detector.
+    if (matchingDetectors.length === 0 && !config.allToneDetector) {
         return handleNonMatchingCall(req, res, rdioMetadata, requestId);
     }
 
-    log.info(`Rdio Scanner: ${matchingDetectors.length} detector(s) match talkgroupLabel="${rdioMetadata.talkgroupLabel}" (${requestId})`);
+    if (matchingDetectors.length > 0)
+        log.info(`Rdio Scanner: ${matchingDetectors.length} detector(s) match talkgroupLabel="${rdioMetadata.talkgroupLabel}" (${requestId})`);
+    else
+        log.debug(`Rdio Scanner: no matching detectors for talkgroupLabel="${rdioMetadata.talkgroupLabel}", running All Tone Detector only (${requestId})`);
 
     const wavFilePath = req.file.path + '.wav';
     try {
