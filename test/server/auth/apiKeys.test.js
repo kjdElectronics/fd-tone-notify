@@ -115,6 +115,56 @@ describe('server/auth/apiKeys', function() {
             const persisted = JSON.parse(fs.readFileSync(tempSecretsPath, 'utf8'));
             expect(persisted.apiKeys[0].lastUsedAt).to.be.a('string');
         });
+
+        it('does not rewrite the secrets file on every verification', async function() {
+            const created = await apiKeys.createApiKey({ name: 'Ingest Key', scopes: ['ingest'] });
+            await apiKeys.verifyApiKey(created.key);
+            const first = fs.readFileSync(tempSecretsPath, 'utf8');
+
+            await new Promise(resolve => setTimeout(resolve, 5));
+            await apiKeys.verifyApiKey(created.key);
+
+            expect(fs.readFileSync(tempSecretsPath, 'utf8')).to.equal(first);
+        });
+    });
+
+    describe('concurrent requests', function() {
+        it('accepts a valid key on every one of many simultaneous uploads', async function() {
+            const created = await apiKeys.createApiKey({ name: 'Ingest Key', scopes: ['ingest'] });
+
+            for (let round = 0; round < 20; round++) {
+                const results = await Promise.all(
+                    Array.from({ length: 20 }, () => apiKeys.verifyApiKey(created.key)));
+                expect(results.filter(result => result === null)).to.have.length(0);
+            }
+        });
+
+        it('keeps every key when keys are created while others are being verified', async function() {
+            const created = await apiKeys.createApiKey({ name: 'Ingest Key', scopes: ['ingest'] });
+
+            await Promise.all(Array.from({ length: 10 }, (_, i) => [
+                apiKeys.verifyApiKey(created.key),
+                apiKeys.createApiKey({ name: `Key ${i}`, scopes: ['read'] })
+            ]).flat());
+
+            expect(await apiKeys.listApiKeys()).to.have.length(11);
+        });
+    });
+
+    describe('unreadable secrets file', function() {
+        it('refuses to create a key rather than overwrite the existing secrets', async function() {
+            fs.writeFileSync(tempSecretsPath, '{"UI_PASSWORD_HASH": "keep-me", ');
+
+            let error;
+            try {
+                await apiKeys.createApiKey({ name: 'Key', scopes: ['read'] });
+            } catch (e) {
+                error = e;
+            }
+
+            expect(error).to.exist;
+            expect(fs.readFileSync(tempSecretsPath, 'utf8')).to.include('keep-me');
+        });
     });
 
     describe('listApiKeys', function() {

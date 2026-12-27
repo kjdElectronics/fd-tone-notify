@@ -22,7 +22,7 @@ const router = express.Router();
  * - source: Unit/source identifier (integer, optional)
  * - frequency: Call frequency in Hz (integer, optional)
  *
- * Response: "Call imported successfully" (200) on success
+ * Response: "Call imported successfully." (200) on success
  */
 router.post('/', (req, res) => {
     rdioUpload.single('audio')(req, res, (err) => {

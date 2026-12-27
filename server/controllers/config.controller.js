@@ -1,9 +1,8 @@
 const config = require('config');
-const fs = require('fs').promises;
-const path = require('path');
 const log = require('../../util/logger');
 const { hashPassword } = require('../middleware/auth.middleware');
 const {writeConfigFile, readConfigFile, createBackup, markConfigChanged, getConfigFilePath, getSecretsFilePath} = require("../util/config.file.util");
+const { readSecretsFile, updateSecretsFile } = require('../util/secrets.file.util');
 
 
 /**
@@ -70,19 +69,18 @@ async function updateConfig(req, res) {
         // Create backup
         await createBackup();
 
-        // Read current config and secrets
+        // Read current config
         const configData = await readConfigFile();
-        const secretsData = await readSecretsFile();
 
         // Update config data with new values
         updateConfigFromData(configData, configuration);
         
-        // Update secrets data with new values
-        updateSecretsFromData(secretsData, configuration);
-
-        // Write updated files
+        // Update the secrets first: that fails, changing nothing, if the
+        // existing secrets can't be read
+        await updateSecretsFile(secretsData => {
+            updateSecretsFromData(secretsData, configuration);
+        });
         await writeConfigFile(configData);
-        await writeSecretsFile(secretsData);
 
         // Mark config as changed
         markConfigChanged(req);
@@ -116,25 +114,6 @@ async function updateConfig(req, res) {
             details: error.message
         });
     }
-}
-
-// Helper functions for config file operations
-
-async function readSecretsFile() {
-    try {
-        const secretsPath = getSecretsFilePath();
-        const data = await fs.readFile(secretsPath, 'utf8');
-        return JSON.parse(data);
-    } catch (error) {
-        log.warning(`Failed to read secrets file: ${error.message}`);
-        return {};
-    }
-}
-
-async function writeSecretsFile(secretsData) {
-    const secretsPath = getSecretsFilePath();
-    await fs.writeFile(secretsPath, JSON.stringify(secretsData, null, 2));
-    log.debug(`Secrets written to ${secretsPath}`);
 }
 
 //TODO - This is Horrible

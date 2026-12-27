@@ -45,8 +45,13 @@ function mockRes() {
 
 describe('config.controller secrets handling', function() {
     let tempSecretsPath;
+    let previousGetSecretsFilePath;
 
     beforeEach(function() {
+        // secrets.file.util looks this up on every call, and other test files restore it
+        previousGetSecretsFilePath = configFileUtil.getSecretsFilePath;
+        configFileUtil.getSecretsFilePath = stubs.getSecretsFilePath;
+
         stubbedNames.forEach(name => stubs[name].resetHistory());
 
         tempSecretsPath = path.join(os.tmpdir(), `fdtn-test-config-secrets-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
@@ -68,6 +73,7 @@ describe('config.controller secrets handling', function() {
     });
 
     afterEach(function() {
+        configFileUtil.getSecretsFilePath = previousGetSecretsFilePath;
         try { fs.unlinkSync(tempSecretsPath); } catch (e) { /* ignore */ }
     });
 

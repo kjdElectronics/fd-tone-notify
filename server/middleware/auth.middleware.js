@@ -1,9 +1,8 @@
 const log = require('../../util/logger');
 const bcrypt = require('bcrypt');
-const fs = require('fs').promises;
 const sessions = require('../auth/sessions');
 const apiKeys = require('../auth/apiKeys');
-const configFileUtil = require('../util/config.file.util');
+const { updateSecretsFile } = require('../util/secrets.file.util');
 
 function extractBearerToken(req) {
     const authHeader = req.headers.authorization;
@@ -125,21 +124,13 @@ function hashPassword(plainTextPassword) {
 
 /**
  * Persist a new UI_PASSWORD_HASH into the secrets file, preserving every
- * other key already in it (API keys, other FD_* secrets, etc). Mirrors the
- * read/write pattern in server/auth/apiKeys.js.
+ * other key already in it (API keys, other FD_* secrets, etc).
  * @param {string} newHash
  */
 async function _persistPasswordHash(newHash) {
-    let secrets = {};
-    try {
-        const data = await fs.readFile(configFileUtil.getSecretsFilePath(), 'utf8');
-        secrets = JSON.parse(data);
-    } catch (error) {
-        log.warning(`Failed to read secrets file while changing UI password: ${error.message}`);
-    }
-
-    secrets.UI_PASSWORD_HASH = newHash;
-    await fs.writeFile(configFileUtil.getSecretsFilePath(), JSON.stringify(secrets, null, 2));
+    await updateSecretsFile(secrets => {
+        secrets.UI_PASSWORD_HASH = newHash;
+    });
 }
 
 /**

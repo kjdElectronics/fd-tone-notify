@@ -11,6 +11,10 @@ const { convertAudioToWav, safeDeleteFile } = require('../util/audio.conversion.
 const { processRdioCall } = require('../../service/RdioCallProcessingService');
 const { rdioRecordingService } = require('../../service/RdioRecordingService');
 
+// Exactly what Rdio Scanner replies. SDRTrunk looks for the period, and without
+// it counts an accepted call as failed and holds the stream's next calls.
+const IMPORTED_RESPONSE = 'Call imported successfully.';
+
 /**
  * Handle Rdio Scanner call-upload API requests.
  *
@@ -76,7 +80,7 @@ async function handleCallUpload(req, res) {
                 talkgroupLabel: rdioMetadata.talkgroupLabel,
             });
         }
-        return res.status(200).send('Call imported successfully');
+        return res.status(200).send(IMPORTED_RESPONSE);
     } catch (processingError) {
         log.error(`Rdio Scanner: error processing audio: ${processingError.message} (${requestId})`);
         return res.status(500).json({ success: false, error: 'Audio processing failed' });
@@ -100,7 +104,7 @@ function handleConnectivityCheckIfApplicable(req, res, requestId) {
         return res.status(417).send('Incomplete call data: no talkgroup');
     }
     log.info(`Rdio Scanner call-upload: no audio file provided (${requestId})`);
-    return res.status(200).send('Call imported successfully');
+    return res.status(200).send(IMPORTED_RESPONSE);
 }
 
 /**
@@ -113,7 +117,7 @@ async function handleNonMatchingCall(req, res, rdioMetadata, requestId) {
     if (!rdioRecordingService.hasActiveWindow(rdioMetadata.talkgroupLabel)) {
         log.debug(`Rdio Scanner: no matching detectors for talkgroupLabel="${rdioMetadata.talkgroupLabel}", skipping (${requestId})`);
         safeDeleteFile(req.file.path);
-        return res.status(200).send('Call imported successfully');
+        return res.status(200).send(IMPORTED_RESPONSE);
     }
 
     log.debug(`Rdio Scanner: no matching detectors but active recording window for talkgroupLabel="${rdioMetadata.talkgroupLabel}", capturing for stitching (${requestId})`);
@@ -131,7 +135,7 @@ async function handleNonMatchingCall(req, res, rdioMetadata, requestId) {
     } finally {
         safeDeleteFile(wavFilePath);
     }
-    return res.status(200).send('Call imported successfully');
+    return res.status(200).send(IMPORTED_RESPONSE);
 }
 
 /**

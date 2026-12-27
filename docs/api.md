@@ -345,7 +345,7 @@ uploader at this URL. This is also the one route additionally exposed on a
    warning) - set it, or require an API key instead, before exposing this
    route.
 
-Response: `200 "Call imported successfully"` on success (also on a
+Response: `200 "Call imported successfully."` on success (also on a
 talkgroup with no matching detector, and on SDRTrunk's connectivity probe
 when it includes a talkgroup); `417` on SDRTrunk's connectivity probe when
 it has no talkgroup (this is the response SDRTrunk expects to confirm
